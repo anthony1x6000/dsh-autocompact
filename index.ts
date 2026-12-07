@@ -17,6 +17,7 @@
  *
  * A session whose newest history activity is already a compaction is left
  * alone, so a manual `/compact` during an idle stretch is not compacted again.
+ * A session with no chat history (no closed turn yet) is left alone too.
  *
  * Rules live in the plugin config (Plugins -> dsh-autocompact -> idle-autocompact)
  * and match a route by
@@ -291,6 +292,20 @@ export function historyEndsWithCompaction(session: CompactionLog): boolean {
     if (event === undefined) return false
     if (event.type === 'turn/end') return false
     if (event.type === 'compaction/end' && event.data?.error === undefined) return true
+  }
+  return false
+}
+
+/**
+ * Whether the session has any chat history: at least one closed turn. A new or
+ * command-only session has nothing to condense. Walks back to the newest
+ * `turn/end`, so a session with history stops after its latest turn's tail.
+ * @param session - session whose log is inspected.
+ * @returns true once any turn has closed.
+ */
+export function hasChatHistory(session: CompactionLog): boolean {
+  for (let seq = session.seq - 1; seq >= 0; seq -= 1) {
+    if (session.eventAt(seq)?.type === 'turn/end') return true
   }
   return false
 }
@@ -594,6 +609,8 @@ export interface IdleCompactorDeps<A extends IdleAgent> {
    * skipped fire consumes the idle period like any other.
    */
   compacted?(agent: A): boolean
+  /** Whether the agent's session has no chat history yet; read at fire time and skipped like `compacted`. */
+  empty?(agent: A): boolean
   /**
    * Whether the route's token threshold is already reached. Read when the agent
    * becomes idle and on every refresh, so a session that crossed its threshold
@@ -675,6 +692,7 @@ export class IdleCompactor<A extends IdleAgent> {
     if (agent.status !== 'idle') return
     if (this.deps.archived?.(agent) === true) return
     if (this.deps.compacted?.(agent) === true) return
+    if (this.deps.empty?.(agent) === true) return
     const controller = new AbortController()
     this.inflight.add(controller)
     try {
@@ -822,6 +840,15 @@ function sessionEndsWithCompaction(agent: IdleAgent): boolean {
   }
 }
 
+/** Defensive {@link hasChatHistory}: an unreadable session counts as having history, keeping prior behavior. */
+function sessionHasNoChatHistory(agent: IdleAgent): boolean {
+  try {
+    return !hasChatHistory(agent.session)
+  } catch {
+    return false
+  }
+}
+
 /**
  * Watch every agent's lifecycle and compact it after its configured idle time,
  * and at every step boundary once the route's token threshold is reached.
@@ -839,6 +866,7 @@ export function apply(ctx: PluginContext, config: Config = {}, timers?: Timers):
     log: ctx.logger,
     archived: (agent) => archivedSessionIds(ctx).includes(agent.session.header.id),
     compacted: sessionEndsWithCompaction,
+    empty: sessionHasNoChatHistory,
     tokenDue: (agent) => tokenThresholdReached(ctx, rules(), agent),
     async compact(agent, signal) {
       const execution = await ctx.commands.execute(agent, '/compact', [], signal)
