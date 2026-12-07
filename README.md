@@ -122,6 +122,8 @@ be presented as a success.
   compacted. The history tail is read when a trigger fires, so a manual
   `/compact` during the countdown consumes that idle period instead of being
   compacted again; the next turn re-arms it as usual.
+- A session with no chat history (no turn has closed yet, e.g. a freshly opened
+  thread) is never compacted; there is nothing to condense.
 - A session in the host's archive set is never compacted. The set is read when
   an idle timer fires, so a thread archived during its countdown is skipped and
   that idle period is consumed; unarchive it and it compacts again after its next

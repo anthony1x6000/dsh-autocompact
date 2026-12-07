@@ -17,6 +17,7 @@
  *
  * A session whose newest history activity is already a compaction is left
  * alone, so a manual `/compact` during an idle stretch is not compacted again.
+ * A session with no chat history (no closed turn yet) is left alone too.
  *
  * Rules live in the plugin config (Plugins -> dsh-autocompact -> idle-autocompact)
  * and match a route by
@@ -177,6 +178,14 @@ export declare function formatCacheUsage(usage: CacheUsage | undefined): string;
  * @returns true when the newest turn/compaction event is a successful compaction.
  */
 export declare function historyEndsWithCompaction(session: CompactionLog): boolean;
+/**
+ * Whether the session has any chat history: at least one closed turn. A new or
+ * command-only session has nothing to condense. Walks back to the newest
+ * `turn/end`, so a session with history stops after its latest turn's tail.
+ * @param session - session whose log is inspected.
+ * @returns true once any turn has closed.
+ */
+export declare function hasChatHistory(session: CompactionLog): boolean;
 /** The slice of the harness token meter this plugin reads. */
 export interface TokenMeter {
     /** Current request-and-response pressure for one session, at the durable log revision. */
@@ -300,6 +309,8 @@ export interface IdleCompactorDeps<A extends IdleAgent> {
      * skipped fire consumes the idle period like any other.
      */
     compacted?(agent: A): boolean;
+    /** Whether the agent's session has no chat history yet; read at fire time and skipped like `compacted`. */
+    empty?(agent: A): boolean;
     /**
      * Whether the route's token threshold is already reached. Read when the agent
      * becomes idle and on every refresh, so a session that crossed its threshold

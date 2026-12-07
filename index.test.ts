@@ -4,6 +4,7 @@ import {
   apply,
   Config,
   formatCacheUsage,
+  hasChatHistory,
   historyEndsWithCompaction,
   IdleCompactor,
   inject,
@@ -28,8 +29,8 @@ function fakeAgent(overrides: Partial<IdleAgent> = {}): IdleAgent {
     options: { provider: 'deepseek', model: 'deepseek-chat' },
     session: {
       header: { id: 'session-1' },
-      seq: 0,
-      eventAt: () => undefined,
+      seq: 1,
+      eventAt: (seq) => seq === 0 ? { type: 'turn/end' } : undefined,
       requestHeader: () => undefined,
     },
     runMaintenance: async (task) => task(new AbortController().signal),
@@ -753,6 +754,22 @@ describe('historyEndsWithCompaction', () => {
   })
 })
 
+describe('hasChatHistory', () => {
+  const log = (events: Array<{ type: string }>) => ({ seq: events.length, eventAt: (seq: number) => events[seq] })
+
+  it('is false for an empty session', () => {
+    assert.equal(hasChatHistory(log([])), false)
+  })
+
+  it('is false while no turn has closed yet', () => {
+    assert.equal(hasChatHistory(log([{ type: 'command/run' }, { type: 'command/done' }, { type: 'turn/start' }])), false)
+  })
+
+  it('is true once any turn has closed', () => {
+    assert.equal(hasChatHistory(log([{ type: 'turn/start' }, { type: 'turn/end' }, { type: 'command/run' }])), true)
+  })
+})
+
 describe('apply', () => {
   type Execution = { result: { kind: 'success' | 'error'; text?: string } } | undefined
 
@@ -1077,6 +1094,18 @@ describe('apply', () => {
     const agent = agentWithLog([{ type: 'turn/end' }, { type: 'compaction/end' }])
     emit('agent/status', { agent, status: 'idle' })
     timers.fireAll()
+    await settle()
+    assert.deepEqual(executed, [])
+  })
+
+  it('does not autocompact a session with no chat history', async () => {
+    const { ctx, emit, executed } = fakeCtx()
+    const timers = fakeTimers()
+    apply(ctx as never, { rules: [{ provider: 'deepseek', minutes: 5 }] }, timers)
+    for (const agent of [agentWithLog([]), agentWithLog([{ type: 'command/run' }, { type: 'command/done' }])]) {
+      emit('agent/created', { agent })
+      timers.fireAll()
+    }
     await settle()
     assert.deepEqual(executed, [])
   })
