@@ -919,6 +919,106 @@ describe('apply', () => {
     })
   })
 
+  describe('subagent closing boundary', () => {
+    function fakeBackend() {
+      const calls: Array<{ agent: IdleAgent; trigger: string }> = []
+      const engine: CompactionEngine = {
+        async compactIfNeeded(agent, trigger) {
+          calls.push({ agent, trigger })
+          return { shadowedSeqs: [7], shadowedTokenCount: 1_000 }
+        },
+      }
+      return { calls, engine }
+    }
+
+    /** A child agent: `origin: 'subagent'` marks a run that is disposed at its turn end. */
+    function fakeSubagent(): IdleAgent {
+      const agent = fakeAgent()
+      ;(agent.session.header as { origin?: string }).origin = 'subagent'
+      return agent
+    }
+
+    /** The serial turn-closing event, awaited like the loop does. */
+    async function stopping(
+      emit: ReturnType<typeof fakeCtx>['emit'],
+      agent: IdleAgent,
+      signal?: AbortSignal,
+    ) {
+      await (emit as unknown as (
+        event: string,
+        payload: unknown,
+      ) => Promise<unknown> | undefined)('agent/turn-stopping', {
+        agent,
+        turn: 1,
+        signal: signal ?? new AbortController().signal,
+      })
+    }
+
+    function applyWith(
+      engine: CompactionEngine,
+      total: number,
+      rules: Rule[] = [{ provider: 'deepseek', model: 'deepseek-chat', tokens: 300_000 }],
+    ) {
+      const tokenMeter: TokenMeter = { measure: () => ({ totalTokens: total }) }
+      const fake = fakeCtx(undefined, undefined, { tokenMeter, compaction: engine })
+      apply(fake.ctx as never, { rules })
+      return fake
+    }
+
+    it('compacts a subagent at its closing boundary when the threshold is reached', async () => {
+      const { calls, engine } = fakeBackend()
+      const { emit } = applyWith(engine, 352_734)
+      const agent = fakeSubagent()
+      await stopping(emit, agent)
+      assert.equal(calls.length, 1)
+      assert.equal(calls[0]?.agent, agent)
+      assert.equal(calls[0]?.trigger, 'context-overflow')
+    })
+
+    it('leaves a top-level agent to its idle compaction', async () => {
+      const { calls, engine } = fakeBackend()
+      const { emit } = applyWith(engine, 352_734)
+      await stopping(emit, fakeAgent())
+      assert.equal(calls.length, 0)
+    })
+
+    it('stays quiet below the threshold', async () => {
+      const { calls, engine } = fakeBackend()
+      const { emit } = applyWith(engine, 299_999)
+      await stopping(emit, fakeSubagent())
+      assert.equal(calls.length, 0)
+    })
+
+    it('does not compact a cancelled subagent turn', async () => {
+      const { calls, engine } = fakeBackend()
+      const { emit } = applyWith(engine, 352_734)
+      const controller = new AbortController()
+      controller.abort()
+      await stopping(emit, fakeSubagent(), controller.signal)
+      assert.equal(calls.length, 0)
+    })
+
+    it('does not compact twice when the pre-step boundary already did', async () => {
+      const { calls, engine } = fakeBackend()
+      const { ctx, emit } = applyWith(engine, 352_734)
+      const agent = fakeSubagent()
+      await (emit as unknown as (
+        event: string,
+        payload: unknown,
+        next: () => Promise<unknown>,
+      ) => Promise<unknown>)('agent/pre-step', { agent, signal: new AbortController().signal }, async () => ({ kind: 'continue' }))
+      await stopping(emit, agent)
+      assert.equal(calls.length, 1)
+      assert.ok(ctx)
+    })
+
+    it('never blocks the turn when no token meter is mounted', async () => {
+      const { ctx, emit } = fakeCtx()
+      apply(ctx as never, { rules: [{ provider: 'deepseek', tokens: 300_000 }] })
+      await stopping(emit, fakeSubagent())
+    })
+  })
+
   describe('context window override', () => {
     const overflow = { kind: 'error', failure: { code: 'CONTEXT_WINDOW_EXCEEDED' } }
     const replayState = { response: { id: 'resp-1' } }

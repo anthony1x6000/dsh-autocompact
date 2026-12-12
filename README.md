@@ -14,6 +14,12 @@ configured per model route with either or both triggers:
   or disabled (for example a route whose `maxTokens` equals its `contextWindow`,
   which leaves `dsh-compaction-basic` no pressure budget).
 
+Both triggers cover **subagents** (the sessions a `subagent` call creates). A
+subagent runs one turn and is then disposed, so it never reaches an idle period:
+for it, the token trigger also runs at its **closing boundary**, and the idle
+minutes never apply. Configure a `tokens` threshold on the child route when you
+want child sessions compacted.
+
 ## Install
 
 ```sh
@@ -106,7 +112,11 @@ be presented as a success.
   token threshold is already reached at that moment, the session compacts right
   away instead of waiting for the minutes.
 - **Tokens**: checked at every `agent/pre-step`, so a single long turn is
-  protected without waiting for it to finish. The measured number is
+  protected without waiting for it to finish. A **subagent** is also checked at
+  `agent/turn-stopping`: it is disposed as soon as that turn closes, so a
+  threshold crossed on its final step would otherwise never be compacted and a
+  continuation of that child session would replay the whole history. (Top-level
+  agents keep their normal idle/`/compact` path there.) The measured number is
   `ctx.tokenMeter.measure(session).totalTokens`, the same request pressure
   `dsh-compaction-basic` uses. One attempt is made per threshold crossing: after
   an attempt the plugin stays quiet until pressure drops below the threshold
