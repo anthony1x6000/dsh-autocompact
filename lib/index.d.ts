@@ -12,6 +12,12 @@
  * long single turn below the window even when the backend's own pressure policy
  * is unconfigured or disabled. One attempt is made per threshold crossing.
  *
+ * Subagent sessions are covered too, with one difference: a subagent is disposed
+ * as soon as its turn closes, so it has no idle period and no later step to be
+ * checked at. Its closing boundary therefore runs the same token check, leaving
+ * a compacted child session behind instead of one whose full history would be
+ * replayed when it is continued.
+ *
  * Every compaction (manual, idle or automatic) also logs how much of the
  * summarization request was read from the provider's prompt cache.
  *
@@ -99,6 +105,7 @@ export interface IdleAgent {
         /** Durable session identity; the host archive set is keyed by `header.id`. */
         header: {
             id: string;
+            origin?: 'subagent';
         };
         requestHeader(): {
             config: {
@@ -381,6 +388,11 @@ export interface PluginContext {
         agent: IdleAgent;
         signal: AbortSignal;
     }, next: () => Promise<unknown>) => Promise<unknown>): unknown;
+    on(event: 'agent/turn-stopping', handler: (payload: {
+        agent: IdleAgent;
+        turn: number;
+        signal: AbortSignal;
+    }) => Promise<void> | void): unknown;
     on(event: 'llm/stream', handler: (options: {
         provider: string;
         model: string;
