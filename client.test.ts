@@ -88,7 +88,7 @@ before(async () => {
 describe('client module', () => {
   it('registers under the package name and injects the slots, locale and remote services', () => {
     assert.equal(loaded.id, 'dsh-autocompact')
-    assert.deepEqual(client.inject, ['slots', 'locale', 'remote', 'remote.session'])
+    assert.deepEqual(client.inject, ['slots', 'locale', 'remote', 'remote.models'])
   })
 
   it('registers a configuration page for the idle-autocompact row', () => {
@@ -278,14 +278,14 @@ describe('modelChoices', () => {
 
 describe('loadCatalog', () => {
   it('returns the provider groups from a successful catalog call', async () => {
-    const remote = { session: { modelCatalog: async () => ({ ok: true, value: { groups } }) } }
+    const remote = { models: { catalog: async () => ({ ok: true, value: { groups } }) } }
     assert.deepEqual(await client.loadCatalog(remote), { status: 'ready', groups })
   })
 
   it('returns the failure text when the host rejects the call', async () => {
     const remote = {
-      session: {
-        modelCatalog: async () => ({ ok: false, error: { code: 'offline', message: 'Host is reconnecting' } }),
+      models: {
+        catalog: async () => ({ ok: false, error: { code: 'offline', message: 'Host is reconnecting' } }),
       },
     }
     assert.deepEqual(await client.loadCatalog(remote), {
@@ -295,7 +295,7 @@ describe('loadCatalog', () => {
   })
 
   it('returns the thrown error text when the call throws', async () => {
-    const remote = { session: { modelCatalog: async () => { throw new Error('network down') } } }
+    const remote = { models: { catalog: async () => { throw new Error('network down') } } }
     assert.deepEqual(await client.loadCatalog(remote), { status: 'error', error: 'network down' })
   })
 })
