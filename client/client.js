@@ -161,11 +161,11 @@ window.__ModuleLoader__.load({
 
 		/**
 		 * Load the host model catalog into a small render state.
-		 * @param remote - the client remote service (`remote.session.modelCatalog`).
+		 * @param remote - the client remote service (`remote.models.catalog`).
 		 */
 		async function loadCatalog(remote) {
 			try {
-				const response = await remote.session.modelCatalog();
+				const response = await remote.models.catalog();
 				if (!response.ok) return { status: "error", error: response.error.code + ": " + response.error.message };
 				return { status: "ready", groups: response.value.groups };
 			} catch (error) {
@@ -336,8 +336,8 @@ window.__ModuleLoader__.load({
 					h(Button, { variant: "primary", size: "sm", disabled: locked || !draft || errors.length > 0 || saving, onClick: save }, saving ? t("saving") : t("save"))));
 		}
 
-		/** Required services (cordis fiber inject); `remote.session` carries the host model catalog. */
-		const inject = ["slots", "locale", "remote", "remote.session"];
+		/** Required services (cordis fiber inject); `remote.models` carries the host model catalog. */
+		const inject = ["slots", "locale", "remote", "remote.models"];
 
 		/**
 		 * Register the row's configuration page.
