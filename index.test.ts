@@ -594,6 +594,39 @@ describe('TokenCompactor', () => {
     assert.equal(calls.length, 2)
   })
 
+  it('retries at the next step when the crossing found no compactable range', async () => {
+    let total = 250_000
+    const outcomes: Array<{ shadowedSeqs: number[]; shadowedTokenCount: number } | null> = [null, { shadowedSeqs: [1], shadowedTokenCount: 9_000 }]
+    const engine: CompactionEngine = {
+      async compactIfNeeded() {
+        return outcomes.shift() ?? null
+      },
+    }
+    const compactor = new TokenCompactor<IdleAgent>({
+      rules: () => [{ provider: 'deepseek', tokens: 250_000 }],
+      meter: () => ({ measure: () => ({ totalTokens: total }) }),
+      engine: () => engine,
+      log: { info: () => {}, warn: () => {} },
+    })
+    const agent = fakeAgent()
+    assert.equal(await compactor.check(agent, signal()), false, 'the first step finds no range')
+    assert.equal(await compactor.check(agent, signal()), true, 'a later step at the same pressure retries and compacts')
+  })
+
+  it('keeps a failed summarization latched until pressure drops, so it does not re-summarize every step', async () => {
+    let summarizations = 0
+    const failing = new TokenCompactor<IdleAgent>({
+      rules: () => [{ provider: 'deepseek', tokens: 250_000 }],
+      meter: () => ({ measure: () => ({ totalTokens: 250_000 }) }),
+      engine: () => ({ compactIfNeeded: async () => { summarizations += 1; throw new Error('summary exploded') } }),
+      log: { info: () => {}, warn: () => {} },
+    })
+    const agent = fakeAgent()
+    await failing.check(agent, signal())
+    assert.equal(await failing.check(agent, signal()), false)
+    assert.equal(summarizations, 1, 'one summarization attempt per crossing')
+  })
+
   it('resolves the threshold for the agent route', async () => {
     const rules: Rule[] = [
       { model: 'small', tokens: 10_000 },
