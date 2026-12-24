@@ -62,8 +62,9 @@ interface ClientModule {
 
 const react = {
   createElement: (type: unknown, props: unknown, ...children: unknown[]) => ({ type, props, children }),
-  useState: <T>(initial: T) => [initial, () => {}] as const,
+  useState: <T>(initial: T) => [typeof initial === 'function' ? (initial as () => T)() : initial, () => {}] as const,
   useEffect: () => {},
+  useMemo: <T>(factory: () => T) => factory(),
   Fragment: 'fragment',
 }
 const primitives = { Button: 'Button' }
@@ -86,12 +87,12 @@ before(async () => {
 })
 
 describe('client module', () => {
-  it('registers under the package name and injects the slots, locale and remote services', () => {
+  it('registers under the package name and injects the slots, locale, remote and configForms services', () => {
     assert.equal(loaded.id, 'dsh-autocompact')
-    assert.deepEqual(client.inject, ['slots', 'locale', 'remote', 'remote.models'])
+    assert.deepEqual(client.inject, ['slots', 'locale', 'remote', 'remote.models', 'configForms'])
   })
 
-  it('registers a configuration page for the idle-autocompact row', () => {
+  it('registers a configuration page for the idle-autocompact row and a Settings tab', () => {
     const registered: Array<{ slot: string; options: Record<string, unknown>; component: unknown }> = []
     const dictionaries: string[] = []
     const ctx = {
@@ -108,12 +109,16 @@ describe('client module', () => {
       },
     }
     client.apply(ctx)
-    assert.equal(registered.length, 1)
+    assert.equal(registered.length, 3)
     assert.equal(registered[0]?.slot, 'plugins.row.config')
     assert.equal(registered[0]?.options.key, 'dsh-autocompact#idle-autocompact')
     const Page = registered[0]?.component as (props: Record<string, unknown>) => { type: unknown }
     assert.equal(typeof Page, 'function')
     assert.equal(Page({ view: 'summary', t: (key: string) => key }).type, client.RulesPage)
+    assert.equal(registered[1]?.slot, 'settings.section')
+    assert.equal(registered[1]?.options.id, 'idle-autocompact')
+    assert.equal(registered[2]?.slot, 'settings.section.icon')
+    assert.equal(registered[2]?.options.id, 'idle-autocompact')
     assert.equal(dictionaries.length, 1)
   })
 })
