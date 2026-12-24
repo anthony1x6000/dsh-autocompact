@@ -19,8 +19,12 @@ window.__ModuleLoader__.load({
 		const NS = "settings.autocompact";
 		/** `plugins.row.config` key: `<package name>#<row id>` as the bundle's patch declares the row. */
 		const KEY = "dsh-autocompact#idle-autocompact";
+		/** Settings section id and config namespace for the More -> Settings tab. */
+		const SECTION_ID = "idle-autocompact";
 
 		const en = {
+			nav: "Autocompact",
+			sectionTitle: "Idle autocompact",
 			summary: "Compact a session after N idle minutes or at N context tokens, per model or provider.",
 			hint: "Most specific rule wins: provider + model, then model, then provider. A blank or 0 trigger is off; unmatched routes are never compacted. Set context window to the route's real capacity to accept responses the adapter would reject above a smaller declared window.",
 			provider: "Provider",
@@ -45,6 +49,8 @@ window.__ModuleLoader__.load({
 			retry: "Retry",
 		};
 		const zh = {
+			nav: "自动压缩",
+			sectionTitle: "空闲自动压缩",
 			summary: "会话空闲 N 分钟后或上下文达到 N 个 token 时自动压缩，可按模型或提供方分别设置。",
 			hint: "优先级：提供方 + 模型，其次模型，再次提供方。触发条件留空或为 0 表示关闭；未匹配的路由从不压缩。将上下文窗口设为该路由的真实容量，即可接受适配器以声明窗口较小为由拒绝的响应。",
 			provider: "提供方",
@@ -336,11 +342,41 @@ window.__ModuleLoader__.load({
 					h(Button, { variant: "primary", size: "sm", disabled: locked || !draft || errors.length > 0 || saving, onClick: save }, saving ? t("saving") : t("save"))));
 		}
 
+		/** Settings tab wrapper backed by `ctx.configForms.get(SECTION_ID)`. */
+		function SettingsTab(props) {
+			const { ctx, t } = props;
+			const scope = React.useMemo(() => {
+				const forms = ctx?.configForms;
+				return typeof forms?.get === "function" ? forms.get(SECTION_ID) : null;
+			}, [ctx]);
+			const [state, setState] = React.useState(() => scope?.getSnapshot());
+			React.useEffect(() => {
+				if (!scope) {
+					setState(undefined);
+					return undefined;
+				}
+				setState(scope.getSnapshot());
+				return scope.subscribe(() => setState(scope.getSnapshot()));
+			}, [scope]);
+			const form = scope ? { state, mutate: (ops, revision) => scope.mutate(ops, revision) } : null;
+			return h("div", { style: { display: "flex", flexDirection: "column", gap: 16 } },
+				h("div", { style: { display: "flex", flexDirection: "column", gap: 4 } },
+					h("h2", { style: { margin: 0, fontSize: 18, fontWeight: 600, color: "var(--dsw-alias-label-primary)" } }, t("sectionTitle")),
+					h("p", { style: noteStyle }, t("summary"))),
+				h(RulesPage, { view: "full", t, form, remote: ctx.remote }));
+		}
+
+		/** Small sidebar glyph for the Autocompact settings tab. */
+		function NavGlyph() {
+			return h("svg", { width: 16, height: 16, viewBox: "0 0 16 16", fill: "none", "aria-hidden": true },
+				h("path", { d: "M3 4.5h10M5 8h6M6.5 11.5h3", stroke: "currentColor", strokeWidth: 1.4, strokeLinecap: "round" }));
+		}
+
 		/** Required services (cordis fiber inject); `remote.models` carries the host model catalog. */
-		const inject = ["slots", "locale", "remote", "remote.models"];
+		const inject = ["slots", "locale", "remote", "remote.models", "configForms"];
 
 		/**
-		 * Register the row's configuration page.
+		 * Register the row's configuration page and its More -> Settings tab.
 		 * @param ctx - the browser plugin context.
 		 */
 		function apply(ctx) {
@@ -350,11 +386,23 @@ window.__ModuleLoader__.load({
 				key: KEY,
 				locale: NS,
 			}, (props) => h(RulesPage, { ...props, remote: ctx.remote })));
+			ctx.slots.inject("settings.section", () => ctx.slots.register({
+				name: "settings.section",
+				id: SECTION_ID,
+				order: 15,
+				label: () => ctx.locale.bind(NS)("nav"),
+				locale: NS,
+			}, (props) => h(SettingsTab, { ...props, ctx })));
+			ctx.slots.inject("settings.section.icon", () => ctx.slots.register({
+				name: "settings.section.icon",
+				id: SECTION_ID,
+			}, NavGlyph));
 		}
 
 		module.exports.name = "dsh-autocompact-client";
 		module.exports.NS = NS;
 		module.exports.KEY = KEY;
+		module.exports.SECTION_ID = SECTION_ID;
 		module.exports.inject = inject;
 		module.exports.apply = apply;
 		module.exports.draftFrom = draftFrom;
