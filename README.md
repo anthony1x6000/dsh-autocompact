@@ -121,7 +121,8 @@ be presented as a success.
   `dsh-compaction-basic` uses. One attempt is made per threshold crossing: after
   an attempt the plugin stays quiet until pressure drops below the threshold
   again, so an impossible range or a partial reduction does not retry every
-  step.
+  step. Right after a compaction the measured number still rests on the usage of
+  the response before it, so the trigger waits for the next response.
 - The token trigger uses the backend's forced-reduction path
   (`compactIfNeeded(agent, 'context-overflow', signal)`), which bypasses that
   backend's own threshold and retained tail. It still respects tool-call/result
