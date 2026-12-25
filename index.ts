@@ -303,6 +303,23 @@ export function historyEndsWithCompaction(session: CompactionLog): boolean {
 }
 
 /**
+ * Whether the newest measured pressure predates the last completed compaction.
+ * The meter anchors on the latest response's provider usage and subtracts only
+ * its own estimate of the replaced span, so when that estimate is low the total
+ * stays over the threshold until the next response reports the real size.
+ * @param session - session whose log tail is inspected.
+ * @returns true when a compaction completed after the newest assistant message.
+ */
+function pressurePredatesCompaction(session: CompactionLog): boolean {
+  for (let seq = session.seq - 1; seq >= 0; seq -= 1) {
+    const event = session.eventAt(seq)
+    if (event === undefined || event.type === 'assistant/message') return false
+    if (event.type === 'compaction/end' && event.data?.error === undefined) return true
+  }
+  return false
+}
+
+/**
  * Whether the session has any chat history: at least one closed turn. A new or
  * command-only session has nothing to condense. Walks back to the newest
  * `turn/end`, so a session with history stops after its latest turn's tail.
@@ -403,6 +420,7 @@ export class TokenCompactor<A extends IdleAgent> {
       return false
     }
     if (this.overThreshold.has(agent)) return false
+    if (pressurePredatesCompaction(agent.session)) return false
     this.overThreshold.add(agent)
 
     const label = `${route.provider ?? '?'}/${route.model ?? '?'}`
@@ -814,7 +832,7 @@ function tokenThresholdReached(ctx: PluginContext, rules: readonly Rule[], agent
     if (threshold === undefined) return false
     const meter = ctx.get('tokenMeter')
     if (meter === undefined) return false
-    return meter.measure(agent.session).totalTokens >= threshold
+    return meter.measure(agent.session).totalTokens >= threshold && !pressurePredatesCompaction(agent.session)
   } catch {
     return false
   }
