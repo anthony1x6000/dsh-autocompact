@@ -669,6 +669,51 @@ describe('TokenCompactor', () => {
     assert.match(warnings.join('\n'), /summary exploded/)
   })
 
+  describe('pressure measured before a compaction', () => {
+    type Event = { type: string; data?: { error?: string } }
+    const agentWith = (events: Event[]) => {
+      const agent = fakeAgent()
+      Object.assign(agent.session, { seq: events.length })
+      agent.session.eventAt = (seq: number) => events[seq]
+      return agent
+    }
+    const compacted: Event[] = [
+      { type: 'assistant/message' },
+      { type: 'turn/end' },
+      { type: 'compaction/start' },
+      { type: 'compaction/summary' },
+      { type: 'user/message' },
+      { type: 'compaction/end' },
+      { type: 'command/done' },
+      { type: 'turn/start' },
+    ]
+    const rules: Rule[] = [{ provider: 'deepseek', tokens: 286_000 }]
+
+    it('does not re-compact the checkpoint when the next turn opens', async () => {
+      const { calls, compactor } = setup(rules, () => 305_396)
+      assert.equal(await compactor.check(agentWith(compacted), signal()), false)
+      assert.deepEqual(calls, [])
+    })
+
+    it('compacts again once a response has measured the compacted context', async () => {
+      const { calls, compactor } = setup(rules, () => 305_396)
+      const events = [...compacted]
+      const agent = agentWith(events)
+      await compactor.check(agent, signal())
+      events.push({ type: 'assistant/message' })
+      Object.assign(agent.session, { seq: events.length })
+      assert.equal(await compactor.check(agent, signal()), true)
+      assert.equal(calls.length, 1)
+    })
+
+    it('still compacts after a failed compaction, which condensed nothing', async () => {
+      const { calls, compactor } = setup(rules, () => 305_396)
+      const agent = agentWith([{ type: 'assistant/message' }, { type: 'compaction/end', data: { error: 'failed' } }])
+      assert.equal(await compactor.check(agent, signal()), true)
+      assert.equal(calls.length, 1)
+    })
+  })
+
   it('does not start a compaction after the turn was cancelled', async () => {
     const { calls, compactor } = setup([{ provider: 'deepseek', tokens: 1 }], () => 10)
     const controller = new AbortController()
@@ -1227,6 +1272,20 @@ describe('apply', () => {
     const agent = agentWithLog([{ type: 'turn/end' }, { type: 'compaction/end' }])
     emit('agent/status', { agent, status: 'idle' })
     timers.fireAll()
+    await settle()
+    assert.deepEqual(executed, [])
+  })
+
+  it('does not compact at idle on pressure measured before the last compaction', async () => {
+    const { ctx, emit, executed } = fakeCtx(undefined, undefined, {
+      tokenMeter: { measure: () => ({ totalTokens: 305_396 }) },
+    })
+    apply(ctx as never, { rules: [{ provider: 'deepseek', tokens: 286_000 }] })
+    const events = [{ type: 'assistant/message' }, { type: 'compaction/end' }, { type: 'turn/start' }, { type: 'turn/end' }]
+    const agent = fakeAgent()
+    Object.assign(agent.session, { seq: events.length })
+    agent.session.eventAt = (seq: number) => events[seq]
+    emit('agent/status', { agent, status: 'idle' })
     await settle()
     assert.deepEqual(executed, [])
   })
