@@ -865,6 +865,7 @@ describe('apply', () => {
     const executed: Array<{ agent: IdleAgent; line: string; attachments: readonly unknown[] }> = []
     const infos: string[] = []
     const warnings: string[] = []
+    const provided = new Map<string, unknown>()
     const ctx = {
       commands: {
         execute: async (agent: IdleAgent, line: string, attachments: readonly unknown[]) => {
@@ -880,6 +881,9 @@ describe('apply', () => {
         if (name === 'agentPresets') return services.agentPresets
         return undefined
       },
+      provide(name: string, value: unknown) {
+        provided.set(name, value)
+      },
       logger: { info: (m: string) => infos.push(m), warn: (m: string) => warnings.push(m) },
       on(event: string, handler: (...args: never[]) => unknown) {
         handlers.set(event, handler)
@@ -893,7 +897,7 @@ describe('apply', () => {
       },
     }
     const emit = (event: string, ...args: unknown[]) => handlers.get(event)?.(...args as never[])
-    return { ctx, emit, disposers, executed, infos, warnings, handlers }
+    return { ctx, emit, disposers, executed, infos, warnings, handlers, provided }
   }
 
   async function fireIdle(ctx: ReturnType<typeof fakeCtx>['ctx'], emit: ReturnType<typeof fakeCtx>['emit']) {
@@ -1393,6 +1397,25 @@ describe('apply', () => {
       const { ctx } = fakeCtx()
       const { ref } = liveRules([{ minutes: 5 }])
       assert.throws(() => apply(ctx as never, { rules: ref } as never), /provider or model/)
+    })
+
+    it('provides autocompact.tokenThreshold reflecting live rules and clearing when invalid', () => {
+      const { ctx, emit, provided } = fakeCtx()
+      const { box, ref } = liveRules([{ provider: 'claude-code', tokens: 286_000 }])
+      apply(ctx as never, { rules: ref } as never)
+      const service = provided.get('autocompact') as { tokenThreshold(route: { provider?: string; model?: string }): number | undefined } | undefined
+      assert.ok(service !== undefined)
+      assert.equal(service.tokenThreshold({ provider: 'claude-code', model: 'opus' }), 286_000)
+      assert.equal(service.tokenThreshold({ provider: 'other', model: 'x' }), undefined)
+
+      box.current = [{ provider: 'claude-code', model: 'opus', tokens: 200_000 }]
+      emit('loader/volatile-update', [['rules']])
+      assert.equal(service.tokenThreshold({ provider: 'claude-code', model: 'opus' }), 200_000)
+      assert.equal(service.tokenThreshold({ provider: 'claude-code', model: 'sonnet' }), undefined)
+
+      box.current = [{ minutes: 5 }]
+      emit('loader/volatile-update', [['rules']])
+      assert.equal(service.tokenThreshold({ provider: 'claude-code', model: 'opus' }), undefined)
     })
   })
 
