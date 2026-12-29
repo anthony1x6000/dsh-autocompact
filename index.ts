@@ -738,6 +738,12 @@ export interface WorkspaceArchive {
   readonly archivedSessionIds: readonly string[]
 }
 
+/** Service exposed so drivers with internal tool loops can read the live token threshold. */
+export interface AutocompactService {
+  /** Context-pressure token threshold for a route, or undefined when unmatched or disabled. */
+  tokenThreshold(route: Route): number | undefined
+}
+
 /** Minimal Cordis context surface this plugin touches. */
 export interface PluginContext {
   commands: {
@@ -758,6 +764,7 @@ export interface PluginContext {
   get(name: 'tokenMeter'): TokenMeter | undefined
   get(name: 'compaction'): CompactionEngine | undefined
   get(name: 'agentPresets'): AgentPresets | undefined
+  provide?(name: 'autocompact', value: AutocompactService): unknown
   logger: Log
   on(event: 'agent/created', handler: (payload: { agent: IdleAgent }) => void): unknown
   on(event: 'agent/status', handler: (payload: { agent: IdleAgent; status: 'idle' | 'running' }) => void): unknown
@@ -905,6 +912,9 @@ export function apply(ctx: PluginContext, config: Config = {}, timers?: Timers):
   validateRules(readRules(config.rules))
   let rulesValid = true
   const rules = (): Rule[] => rulesValid ? readRules(config.rules) : []
+  ctx.provide?.('autocompact', {
+    tokenThreshold: (route) => resolveTokenThreshold(rules(), route),
+  })
   const compactor = new IdleCompactor<IdleAgent>({
     rules,
     ...timers !== undefined ? { timers } : {},

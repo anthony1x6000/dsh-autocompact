@@ -353,6 +353,11 @@ export interface WorkspaceArchive {
     /** Sessions in the registry-global archive set, hidden from every grouping surface. */
     readonly archivedSessionIds: readonly string[];
 }
+/** Service exposed so drivers with internal tool loops can read the live token threshold. */
+export interface AutocompactService {
+    /** Context-pressure token threshold for a route, or undefined when unmatched or disabled. */
+    tokenThreshold(route: Route): number | undefined;
+}
 /** Minimal Cordis context surface this plugin touches. */
 export interface PluginContext {
     commands: {
@@ -373,6 +378,7 @@ export interface PluginContext {
     get(name: 'tokenMeter'): TokenMeter | undefined;
     get(name: 'compaction'): CompactionEngine | undefined;
     get(name: 'agentPresets'): AgentPresets | undefined;
+    provide?(name: 'autocompact', value: AutocompactService): unknown;
     logger: Log;
     on(event: 'agent/created', handler: (payload: {
         agent: IdleAgent;
